@@ -2,6 +2,8 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,3 +21,9 @@ jobs:
         with:
           name: SmartMute-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk SmartMute.apk
+          gh release create "build-${{ github.run_number }}" SmartMute.apk --target "${{ github.sha }}" --title "SmartMute APK" --notes "SmartMute APK"
