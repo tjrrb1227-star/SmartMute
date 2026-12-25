@@ -28,6 +28,13 @@ public class SmartCallScreeningService extends CallScreeningService {
         String number = NumberRiskRules.normalize(
                 handle == null ? "" : handle.getSchemeSpecificPart());
 
+        // 벨소리 연락처는 무음/진동이어도 울리게 하고 통과
+        if (prefs.getStringSet(VipRing.KEY_VIP,
+                new HashSet<>()).contains(number)) {
+            VipRing.start(this);
+            return;
+        }
+
         // 신뢰 번호는 항상 통과
         if (prefs.getStringSet(NumberRiskRules.KEY_TRUSTED,
                 new HashSet<>()).contains(number)) {

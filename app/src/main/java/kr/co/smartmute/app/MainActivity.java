@@ -1,5 +1,6 @@
 package kr.co.smartmute.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
@@ -7,6 +8,11 @@ import android.app.TimePickerDialog;
 import android.app.role.RoleManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.ContactsContract;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -50,8 +56,47 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        MuteService.start(this);
         ScheduleUtils.configure(this);
         render();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        MuteService.start(this);
+        render();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 2 || resultCode != RESULT_OK || data == null) return;
+
+        Uri uri = data.getData();
+        String[] columns = {
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+        };
+
+        try (Cursor c = getContentResolver().query(uri, columns, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return;
+
+            String number = NumberRiskRules.normalize(c.getString(0));
+            if (number.isEmpty()) return;
+
+            Set<String> set = numbers(VipRing.KEY_VIP);
+            set.add(number);
+            prefs.edit()
+                    .putStringSet(VipRing.KEY_VIP, set)
+                    .putString("name_" + number, c.getString(1))
+                    .apply();
+        }
+    }
+
+    private boolean granted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     private void render() {
@@ -72,6 +117,24 @@ public class MainActivity extends Activity {
                         RoleManager.ROLE_CALL_SCREENING), 1);
             }
         });
+
+        boolean basic = granted(Manifest.permission.READ_CONTACTS)
+                && granted(Manifest.permission.READ_PHONE_STATE);
+        button("연락처·전화 상태 권한: " + (basic ? "허용됨" : "눌러서 허용"), v -> {
+            List<String> wanted = new ArrayList<>();
+            wanted.add(Manifest.permission.READ_CONTACTS);
+            wanted.add(Manifest.permission.READ_PHONE_STATE);
+            if (Build.VERSION.SDK_INT >= 33) {
+                wanted.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            requestPermissions(wanted.toArray(new String[0]), 3);
+        });
+
+        title("★ 무음이어도 벨소리 울릴 연락처");
+        button("연락처에서 추가", v -> startActivityForResult(new Intent(
+                Intent.ACTION_PICK,
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 2));
+        numberList(VipRing.KEY_VIP, "★");
 
         title("2. 자동 무음 시간");
         boolean enabled = prefs.getBoolean("schedule_enabled", false);
@@ -130,7 +193,8 @@ public class MainActivity extends Activity {
         Collections.sort(sorted);
 
         for (String number : sorted) {
-            button(label + "  " + number + "  (삭제)", v -> {
+            button(label + "  " + prefs.getString("name_" + number, "")
+                    + "  " + number + "  (삭제)", v -> {
                 Set<String> set = numbers(key);
                 set.remove(number);
                 prefs.edit().putStringSet(key, set).apply();
